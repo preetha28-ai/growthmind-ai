@@ -1,0 +1,17 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Secrets and environment variables
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Local generated outputs
+generated_assets/*
