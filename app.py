@@ -5,6 +5,10 @@ from io import BytesIO
 from pathlib import Path
 from datetime import datetime
 from seo_engine import audit_website
+from competitor_engine import compare_competitors
+from content_engine import generate_blog, make_content_calendar, create_social_derivatives
+from ads_engine import build_ad_research, analyze_ads_csv, generate_campaign_brief
+from ai_assistant import build_context, answer_question
 
 PROJECT_DIR = Path(__file__).parent
 WORKFLOW_FILE = PROJECT_DIR / "workflows.json"
@@ -233,61 +237,157 @@ elif menu=="Marketing Automation":
         st.download_button("⬇️ Export Workflow Configurations",data=json.dumps(workflows,indent=4),file_name="growthmind_workflows.json",mime="application/json")
     else:
         st.info("No workflows created yet. Create your first workflow above.")
-    st.divider()
-    st.subheader("🏁 Competitor Benchmark (Beta)")
-    st.caption("Compare this website's crawl-based SEO indicators with one competitor. This is not a keyword-ranking or backlink comparison.")
-    with st.form("seo_competitor_form"):
-        competitor_url=st.text_input("Competitor website URL",placeholder="https://competitor.com")
-        compare=st.form_submit_button("Compare SEO Signals",use_container_width=True)
-    if compare:
-        if not competitor_url.strip():
-            st.error("Enter a competitor website URL.")
-        elif not result:
-            st.error("Run your own website audit first, then compare a competitor.")
-        else:
-            try:
-                with st.spinner("Auditing competitor website..."):
-                    competitor_result=audit_website(competitor_url,max_pages=25)
-                st.session_state["seo_competitor_result"]=competitor_result
-            except Exception as e:
-                st.error(f"Competitor audit failed: {e}")
-    competitor_result=st.session_state.get("seo_competitor_result")
-    if competitor_result and result:
-        left,right=st.columns(2)
-        with left:
-            st.markdown(f"**Your website: {result['website']}**")
-            st.metric("Average SEO Score",f"{s['average_score']}/100")
-            st.metric("Pages Crawled",s["pages_crawled"])
-            st.metric("Critical Issues",s["critical_issues"])
-            st.metric("Warnings",s["warnings"])
-        cs=competitor_result["summary"]
-        with right:
-            st.markdown(f"**Competitor: {competitor_result['website']}**")
-            st.metric("Average SEO Score",f"{cs['average_score']}/100")
-            st.metric("Pages Crawled",cs["pages_crawled"])
-            st.metric("Critical Issues",cs["critical_issues"])
-            st.metric("Warnings",cs["warnings"])
-        comparison=pd.DataFrame([
-            {"Metric":"Average SEO Score","Your Website":s["average_score"],"Competitor":cs["average_score"]},
-            {"Metric":"Pages Crawled","Your Website":s["pages_crawled"],"Competitor":cs["pages_crawled"]},
-            {"Metric":"Critical Issues","Your Website":s["critical_issues"],"Competitor":cs["critical_issues"]},
-            {"Metric":"Warnings","Your Website":s["warnings"],"Competitor":cs["warnings"]}
-        ])
-        st.dataframe(comparison,use_container_width=True,hide_index=True)
-        st.caption("The comparison is limited to the pages crawled and checks implemented in this version. It does not establish which domain ranks better in Google.")
 
 elif menu=="Competitor Analysis":
-    st.title("📊 Competitor Intelligence")
-    st.info("Next module: crawl competitor URLs with the same engine and compare page-level SEO signals. Competitor keyword rankings and backlinks need external data sources.")
+    st.markdown('<div class="hero"><h1>📊 Competitor Intelligence</h1><p>Compare public website content and on-page SEO signals with your competitors.</p></div>',unsafe_allow_html=True)
+    st.info("This is a public-site crawl comparison. Keyword themes are extracted from visible page text; rankings, search volume, backlinks and traffic are not available without external data sources.")
+    with st.form("competitor_form"):
+        own_url=st.text_input("Your website URL",value="https://www.safvr.com/")
+        competitor_urls=st.text_area("Competitor website URLs (one per line)",placeholder="https://competitor-one.com\nhttps://competitor-two.com")
+        max_pages=st.select_slider("Maximum pages per website",options=[5,10,15,25],value=10)
+        submitted=st.form_submit_button("🔎 Compare websites",type="primary",use_container_width=True)
+    if submitted:
+        urls=[u.strip() for u in competitor_urls.splitlines() if u.strip()]
+        if not own_url.strip() or not urls:
+            st.error("Enter your website and at least one competitor URL.")
+        else:
+            try:
+                with st.spinner("Crawling public websites. This may take a few minutes..."):
+                    st.session_state["competitor_result"]=compare_competitors(own_url,urls,max_pages=max_pages)
+                st.success("Competitor comparison completed.")
+            except Exception as e:
+                st.error(f"Comparison failed: {e}")
+    comp=st.session_state.get("competitor_result")
+    if comp:
+        st.subheader("Website comparison")
+        st.dataframe(pd.DataFrame(comp["comparison"]),use_container_width=True,hide_index=True)
+        st.subheader("Content keyword-theme opportunities")
+        if comp["keyword_gaps"]:
+            st.write(", ".join(comp["keyword_gaps"][:60]))
+        else:
+            st.info("No keyword-theme gaps were detected in this limited crawl.")
+        st.caption(comp["keyword_evidence"])
+        st.subheader("Recommendations")
+        if comp["recommendations"]:
+            st.dataframe(pd.DataFrame(comp["recommendations"]),use_container_width=True,hide_index=True)
+        for limitation in comp["limitations"]: st.caption("• "+limitation)
+        st.download_button("⬇️ Download competitor report (JSON)",json.dumps(comp,indent=2,ensure_ascii=False),file_name="growthmind_competitor_report.json",mime="application/json")
+
 elif menu=="AI Content Studio":
-    st.title("✍️ AI Content Studio")
-    st.info("Content generation module is planned next.")
+    st.markdown('<div class="hero"><h1>✍️ AI Content Studio</h1><p>Create structured blog drafts, social content and editorial calendars.</p></div>',unsafe_allow_html=True)
+    st.warning("Free-first draft mode: this module creates structured content templates locally. It is not connected to a generative AI model. Verify facts, statistics, product claims and sources before publishing.")
+    tab_blog,tab_calendar=st.tabs(["Blog & Social Drafts","Content Calendar"])
+    with tab_blog:
+        with st.form("content_blog_form"):
+            brand=st.text_input("Brand",value="SAFVR")
+            industry=st.text_input("Industry",value="Construction safety technology")
+            topic=st.text_input("Blog topic",value="AI-powered construction site safety")
+            keyword=st.text_input("Primary keyword",value="AI construction safety")
+            audience=st.text_input("Target audience",value="Construction CEOs, project directors and EHS managers")
+            tone=st.selectbox("Tone",["Professional","Educational","Thought leadership","Conversational"])
+            make=st.form_submit_button("Generate blog draft",type="primary",use_container_width=True)
+        if make:
+            try:
+                st.session_state["content_draft"]=generate_blog(topic,keyword,audience,industry,tone,1200,brand)
+                st.success("Structured blog draft created.")
+            except Exception as e: st.error(f"Could not create draft: {e}")
+        draft=st.session_state.get("content_draft")
+        if draft:
+            st.subheader(draft["title"])
+            st.caption(draft["notice"])
+            st.text_input("SEO title",value=draft["meta_title"])
+            st.text_area("Meta description",value=draft["meta_description"],height=80)
+            st.markdown(draft["content_markdown"])
+            st.download_button("⬇️ Download blog draft (Markdown)",draft["content_markdown"],file_name=draft["slug"]+".md",mime="text/markdown")
+            st.download_button("⬇️ Download Article schema (JSON)",draft["schema_jsonld"],file_name=draft["slug"]+"_schema.json",mime="application/json")
+            summary=st.text_area("Short summary for social posts",value="A practical overview of the key considerations, evaluation questions and implementation steps.")
+            if st.button("Create social post versions"):
+                st.session_state["social_drafts"]=create_social_derivatives(draft["title"],summary,brand)
+            for channel,copy in st.session_state.get("social_drafts",{}).items():
+                st.text_area(channel.replace("_"," ").title(),value=copy,height=120)
+    with tab_calendar:
+        with st.form("content_calendar_form"):
+            cal_topic=st.text_input("Campaign / content theme",value="Construction safety intelligence")
+            weeks=st.slider("Calendar duration (weeks)",1,8,4)
+            cal_submit=st.form_submit_button("Build content calendar",use_container_width=True)
+        if cal_submit:
+            st.session_state["content_calendar"]=make_content_calendar(cal_topic,weeks=weeks)
+        calendar=st.session_state.get("content_calendar")
+        if calendar:
+            cal_df=pd.DataFrame(calendar)
+            st.dataframe(cal_df,use_container_width=True,hide_index=True)
+            st.download_button("⬇️ Download content calendar (CSV)",cal_df.to_csv(index=False).encode("utf-8-sig"),file_name="growthmind_content_calendar.csv",mime="text/csv")
+
+
 elif menu=="Image & Video Studio":
     from creative_studio_ui import render_creative_studio
     render_creative_studio()
 elif menu=="Google Ads & Meta Ads":
-    st.title("📢 Advertising Intelligence")
-    st.info("Advertising analysis module is planned next.")
+    st.markdown('<div class="hero"><h1>📢 Advertising Intelligence</h1><p>Research public ad examples, create campaign briefs and analyze exported campaign performance.</p></div>',unsafe_allow_html=True)
+    st.info("This module does not connect to private Meta or Google Ads accounts. Upload an authorized CSV export for calculations, or open public ad-library research links.")
+    research_tab,brief_tab,analysis_tab=st.tabs(["Ad Library Research","Campaign Planner","Performance CSV Analysis"])
+    with research_tab:
+        with st.form("ad_research_form"):
+            brand=st.text_input("Brand",value="SAFVR")
+            industry=st.text_input("Industry",value="Construction safety technology")
+            location=st.text_input("Target market",value="Singapore")
+            terms=st.text_input("Additional research keywords",value="AI safety, construction site safety, EHS software")
+            competitors=st.text_input("Competitors (comma separated)",value="viAct, Intenseye, Protex AI")
+            go=st.form_submit_button("Create public research links",use_container_width=True)
+        if go:
+            result=build_ad_research(brand,industry,location,[x.strip() for x in terms.split(",") if x.strip()],[x.strip() for x in competitors.split(",") if x.strip()])
+            st.session_state["ad_research"]=result
+        research=st.session_state.get("ad_research")
+        if research:
+            st.subheader("Meta Ad Library")
+            for item in research["meta_ad_library"]: st.markdown(f"- [{item['search_term']}]({item['url']})")
+            st.subheader("Google Ads Transparency Center")
+            for item in research["google_ads_transparency"]: st.markdown(f"- [{item['search_term']}]({item['url']})")
+            st.subheader("Manual review checklist")
+            for item in research["research_checklist"]: st.write("• "+item)
+            for item in research["limits"]: st.caption("• "+item)
+    with brief_tab:
+        with st.form("campaign_brief_form"):
+            b_brand=st.text_input("Brand name",value="SAFVR",key="brief_brand")
+            product=st.text_input("Product / solution",value="AI safety intelligence",key="brief_product")
+            b_industry=st.text_input("Industry",value="Construction",key="brief_industry")
+            market=st.text_input("Location",value="Singapore",key="brief_market")
+            objective=st.selectbox("Campaign objective",["Qualified demo leads","Brand awareness","Website traffic","Lead nurturing"])
+            budget=st.text_input("Budget (optional)",value="To be confirmed")
+            kws=st.text_input("Keyword themes",value="AI construction safety, site risk detection, EHS technology")
+            build=st.form_submit_button("Build campaign brief",type="primary",use_container_width=True)
+        if build:
+            st.session_state["campaign_brief"]=generate_campaign_brief(b_brand,product,b_industry,market,objective,budget,[x.strip() for x in kws.split(",") if x.strip()])
+        brief=st.session_state.get("campaign_brief")
+        if brief:
+            st.json(brief)
+            st.download_button("⬇️ Download campaign brief (JSON)",json.dumps(brief,indent=2),file_name="growthmind_campaign_brief.json",mime="application/json")
+    with analysis_tab:
+        st.write("Upload a CSV export containing at least **impressions**, **clicks** and **spend** columns. Optional columns: conversions and revenue.")
+        uploaded=st.file_uploader("Upload campaign CSV",type=["csv"],key="ads_csv")
+        if uploaded is not None:
+            try:
+                report=analyze_ads_csv(uploaded)
+                st.session_state["ads_report"]=report
+                st.success(f"Analyzed {report['summary']['rows_analyzed']} rows.")
+            except Exception as e: st.error(f"CSV analysis failed: {e}")
+        report=st.session_state.get("ads_report")
+        if report:
+            st.subheader("Calculated performance")
+            cols=st.columns(4)
+            summary=report["summary"]
+            for col,(label,key) in zip(cols,[("Impressions","impressions"),("Clicks","clicks"),("CTR","ctr_percent"),("CPC","cpc")]):
+                col.metric(label,summary.get(key) if summary.get(key) is not None else "—")
+            st.json(summary)
+            st.dataframe(report["data_preview"],use_container_width=True,hide_index=True)
+            st.caption(report["note"])
+
 elif menu=="AI Assistant":
-    st.title("🤖 AI Marketing Assistant")
-    st.info("AI assistant module is planned next.")
+    st.markdown('<div class="hero"><h1>🤖 AI Marketing Assistant</h1><p>Ask questions about reports and drafts generated in this GrowthMind session.</p></div>',unsafe_allow_html=True)
+    st.warning("This is a local rule-based assistant, not a connected Claude or GPT model. It summarizes data currently loaded in this browser session.")
+    question=st.text_area("Ask GrowthMind",placeholder="What are the top SEO issues? What content gaps did we find?",height=100)
+    if st.button("Get answer",type="primary"):
+        context=build_context(st.session_state.get("seo_result"),st.session_state.get("competitor_result"),st.session_state.get("content_draft"),st.session_state.get("ads_report"))
+        st.session_state["assistant_answer"]=answer_question(question,context)
+    if st.session_state.get("assistant_answer"):
+        st.markdown(st.session_state["assistant_answer"])
